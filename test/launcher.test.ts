@@ -1,0 +1,297 @@
+import path from 'node:path';
+import {describe, expect, it} from 'vitest';
+import {
+	ANVIL_STATE_FILE,
+	type LauncherDeps,
+	parseAnvilVersion,
+	parseNodeArgs,
+	planNode,
+} from '../src/launcher.js';
+
+const FALLBACK = ['hardhat', '--network', 'local', 'node'];
+const STATE_DIR = path.resolve('/tmp/checkout/.localup/state/20261203T153007Z');
+const STATE_FILE = path.join(STATE_DIR, ANVIL_STATE_FILE);
+
+function deps(
+	overrides: Partial<LauncherDeps> & {env?: LauncherDeps['env']} = {},
+): LauncherDeps {
+	return {
+		env: {},
+		anvilVersion: () => 'anvil Version: 1.10.1\nCommit SHA: 7c15a1d\n',
+		rpcAnswers: async () => undefined,
+		exists: () => false,
+		...overrides,
+	};
+}
+
+const ANVIL = {DEV_NODE: 'anvil', STATE_DIR};
+
+describe('node arguments', () => {
+	it('reads --port and the fallback command after --', () => {
+		expect(parseNodeArgs(['--port', '8546', '--', ...FALLBACK])).toEqual({
+			port: 8546,
+			fallback: FALLBACK,
+		});
+	});
+	it('takes the last --port, in both forms', () => {
+		expect(
+			parseNodeArgs(['--port', '8546', '--port=9000', '--', 'x']).port,
+		).toBe(9000);
+		expect(
+			parseNodeArgs(['--port=9000', '--port', '31962', '--', 'x']).port,
+		).toBe(31962);
+	});
+	it.each([
+		[['--', 'x'], /--port is required/],
+		[['--port', '0', '--', 'x'], /not a port/],
+		[['--port', '65536', '--', 'x'], /not a port/],
+		[['--port', '85a', '--', 'x'], /not a port/],
+		[['--port'], /--port needs a value/],
+		[['--port', '8546'], /a fallback command after --/],
+		[['--port', '8546', '--'], /a fallback command after --/],
+		[['--port', '8546', '--verbose', '--', 'x'], /unknown option --verbose/],
+	])('refuses %j', (args, error) => {
+		expect(() => parseNodeArgs(args as string[])).toThrow(error);
+	});
+});
+
+describe('the default branch: the fallback command', () => {
+	it.each([[{}], [{DEV_NODE: ''}], [{DEV_NODE: 'hardhat'}]])(
+		'runs the fallback with --port for %j',
+		async (env) => {
+			const plan = await planNode(
+				{port: 8546, fallback: FALLBACK},
+				deps({env}),
+			);
+			expect(plan).toEqual({
+				kind: 'fallback',
+				argv: [...FALLBACK, '--port', '8546'],
+				warnings: [],
+				notes: [],
+			});
+		},
+	);
+
+	it('warns when DEV_CHAIN_ID=fresh while localup manages the id (STATE_DIR set)', async () => {
+		const plan = await planNode(
+			{port: 8546, fallback: FALLBACK},
+			deps({env: {DEV_CHAIN_ID: 'fresh', STATE_DIR}}),
+		);
+		expect(plan.warnings.join('\n')).toMatch(/DEV_CHAIN_ID=fresh.*localup/s);
+		const plain = await planNode(
+			{port: 8546, fallback: FALLBACK},
+			deps({env: {DEV_CHAIN_ID: 'fresh'}}),
+		);
+		expect(plain.warnings).toEqual([]);
+	});
+
+	it('does not look for anvil or probe the port', async () => {
+		let asked = false;
+		await planNode(
+			{port: 8546, fallback: FALLBACK},
+			deps({
+				anvilVersion: () => {
+					asked = true;
+					return undefined;
+				},
+				rpcAnswers: async () => {
+					asked = true;
+					return '0x7a69';
+				},
+			}),
+		);
+		expect(asked).toBe(false);
+	});
+
+	it('refuses an unknown DEV_NODE', async () => {
+		await expect(
+			planNode(
+				{port: 8546, fallback: FALLBACK},
+				deps({env: {DEV_NODE: 'geth'}}),
+			),
+		).rejects.toThrow(/DEV_NODE=geth/);
+	});
+});
+
+describe('the anvil branch', () => {
+	it('runs anvil on the port with its state in STATE_DIR, every second', async () => {
+		const plan = await planNode(
+			{port: 31962, fallback: FALLBACK},
+			deps({env: ANVIL}),
+		);
+		expect(plan.kind).toBe('anvil');
+		expect(plan.argv).toEqual([
+			'anvil',
+			'--port',
+			'31962',
+			'--state',
+			STATE_FILE,
+			'--state-interval',
+			'1',
+		]);
+	});
+
+	it('passes DEV_CHAIN_ID and ANVIL_ARGS', async () => {
+		const plan = await planNode(
+			{port: 31962, fallback: FALLBACK},
+			deps({
+				env: {
+					...ANVIL,
+					DEV_CHAIN_ID: '313370029085407',
+					ANVIL_ARGS: '  --block-time 3   --silent ',
+				},
+			}),
+		);
+		expect(plan.argv).toEqual([
+			'anvil',
+			'--port',
+			'31962',
+			'--chain-id',
+			'313370029085407',
+			'--state',
+			STATE_FILE,
+			'--state-interval',
+			'1',
+			'--block-time',
+			'3',
+			'--silent',
+		]);
+	});
+
+	it.each(['31337', '1337'])('passes the declared dev id %s', async (id) => {
+		const plan = await planNode(
+			{port: 1, fallback: FALLBACK},
+			deps({env: {...ANVIL, DEV_CHAIN_ID: id}}),
+		);
+		expect(plan.argv.slice(3, 5)).toEqual(['--chain-id', id]);
+	});
+
+	it.each([['--state-interval 5'], ['--state-interval=5'], ['-s 5']])(
+		'lets %s in ANVIL_ARGS replace its own --state-interval',
+		async (args) => {
+			const plan = await planNode(
+				{port: 31962, fallback: FALLBACK},
+				deps({env: {...ANVIL, ANVIL_ARGS: args}}),
+			);
+			expect(plan.argv).toEqual([
+				'anvil',
+				'--port',
+				'31962',
+				'--state',
+				STATE_FILE,
+				...args.split(' '),
+			]);
+		},
+	);
+
+	it.each([
+		'--port 9',
+		'-p 9',
+		'--port=9',
+		'--chain-id 5',
+		'--chain-id=5',
+		'--state x',
+		'--load-state x',
+		'--dump-state x',
+	])('refuses %s in ANVIL_ARGS', async (args) => {
+		await expect(
+			planNode(
+				{port: 1, fallback: FALLBACK},
+				deps({env: {...ANVIL, ANVIL_ARGS: args}}),
+			),
+		).rejects.toThrow(/ANVIL_ARGS/);
+	});
+
+	it('refuses without STATE_DIR', async () => {
+		await expect(
+			planNode({port: 1, fallback: FALLBACK}, deps({env: {DEV_NODE: 'anvil'}})),
+		).rejects.toThrow(/STATE_DIR/);
+	});
+
+	it('refuses DEV_CHAIN_ID=fresh', async () => {
+		await expect(
+			planNode(
+				{port: 1, fallback: FALLBACK},
+				deps({env: {...ANVIL, DEV_CHAIN_ID: 'fresh'}}),
+			),
+		).rejects.toThrow(/DEV_CHAIN_ID=fresh/);
+	});
+
+	it.each(['1', '10', '313369999999999', 'abc', '-5', '3.5'])(
+		'refuses DEV_CHAIN_ID=%s',
+		async (id) => {
+			await expect(
+				planNode(
+					{port: 1, fallback: FALLBACK},
+					deps({env: {...ANVIL, DEV_CHAIN_ID: id}}),
+				),
+			).rejects.toThrow(/DEV_CHAIN_ID/);
+		},
+	);
+
+	it('refuses when anvil is not found, naming foundryup', async () => {
+		await expect(
+			planNode(
+				{port: 1, fallback: FALLBACK},
+				deps({env: ANVIL, anvilVersion: () => undefined}),
+			),
+		).rejects.toThrow(/no `anvil`.*foundryup/s);
+	});
+
+	it.each([
+		'anvil Version: 1.7.1-dev\n',
+		'anvil 1.9.9-stable (abc 2026-08-01)\n',
+		'anvil 0.3.0 (abc)\n',
+	])('refuses %j (below 1.10)', async (version) => {
+		await expect(
+			planNode(
+				{port: 1, fallback: FALLBACK},
+				deps({env: ANVIL, anvilVersion: () => version}),
+			),
+		).rejects.toThrow(/1\.10 or later.*foundryup/s);
+	});
+
+	it('refuses an anvil version it cannot read', async () => {
+		await expect(
+			planNode(
+				{port: 1, fallback: FALLBACK},
+				deps({env: ANVIL, anvilVersion: () => 'something\n'}),
+			),
+		).rejects.toThrow(/cannot read/);
+	});
+
+	it('refuses when a JSON-RPC node already answers on the port', async () => {
+		await expect(
+			planNode(
+				{port: 31962, fallback: FALLBACK},
+				deps({env: ANVIL, rpcAnswers: async () => '0x7a69'}),
+			),
+		).rejects.toThrow(/already answers.*31962.*0x7a69/s);
+	});
+
+	it('names the state file it will load, with the reset remedy, when it exists', async () => {
+		const fresh = await planNode(
+			{port: 1, fallback: FALLBACK},
+			deps({env: ANVIL}),
+		);
+		expect(fresh.warnings).toEqual([]);
+		expect(fresh.notes.join('\n')).toMatch(/new chain/);
+		const reuse = await planNode(
+			{port: 1, fallback: FALLBACK},
+			deps({env: ANVIL, exists: (p) => p === STATE_FILE}),
+		);
+		expect(reuse.notes.join('\n')).toMatch(/localup reset/);
+	});
+});
+
+describe('anvil --version', () => {
+	it.each([
+		['anvil Version: 1.10.1\nCommit SHA: 7c15a1d\n', [1, 10, 1]],
+		['anvil 1.10.0-stable (abc 2026-11-01)\n', [1, 10, 0]],
+		['anvil Version: 1.7.1-dev\n', [1, 7, 1]],
+		['anvil 2.0.0-nightly\n', [2, 0, 0]],
+		['nothing here', undefined],
+	])('reads %j', (text, version) => {
+		expect(parseAnvilVersion(text)).toEqual(version);
+	});
+});
