@@ -33,7 +33,7 @@ and run the dev node through the launcher, e.g. in `contracts/package.json` (wit
 localup's generation command, run once when a generation is created, with `STATE_DIR` set to the new generation's directory (it refuses without it). It mints an id of the local dev chain id convention of [rocketh](https://github.com/wighawag/rocketh): `31337` followed by 10 digits of seconds since 2026-01-01 UTC (313370000000000 to 313379999999999), claims it in a per-user registry, and prints `DEV_CHAIN_ID=<id>`, which localup writes to `.localup/env`.
 
 - **The registry**: `$XDG_STATE_HOME/localup/chain-ids/` (`~/.local/state/localup/chain-ids/` when `XDG_STATE_HOME` is unset or not absolute), `%LOCALAPPDATA%\localup\chain-ids\` on Windows. One file per id, created exclusively and holding the generation's directory, so two checkouts started in the same second never get the same id: a clash takes the next id (the next second).
-- **Pruning**: each run first drops the entries whose directory no longer exists (a generation removed by `localup reset` or `clean`, a deleted worktree). No release step is needed.
+- **Pruning**: each run first drops the entries of past seconds whose directory no longer exists (a generation removed by `localup reset` or `clean`, a deleted worktree), so no release step is needed. Since the clock only moves forward and an entry of the current second or later is kept, an id is never handed out twice.
 
 ## `localup-ethereum node --port <port> -- <fallback command...>`
 

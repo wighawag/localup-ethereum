@@ -1,5 +1,5 @@
 import {spawn, spawnSync} from 'node:child_process';
-import {readFileSync, statSync} from 'node:fs';
+import {accessSync, constants, readFileSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {LocalupEthereumError as LocalupError, type Env} from './errors.js';
 
@@ -15,6 +15,15 @@ function pathKey(env: Env, platform: NodeJS.Platform): string {
 function isFile(p: string): boolean {
 	try {
 		return statSync(p).isFile();
+	} catch {
+		return false;
+	}
+}
+
+function isExecutable(p: string): boolean {
+	try {
+		accessSync(p, constants.X_OK);
+		return true;
 	} catch {
 		return false;
 	}
@@ -52,7 +61,11 @@ export function which(
 				!/\.[A-Za-z0-9]+$/.test(command)
 			)
 				continue;
-			if (isFile(candidate)) return candidate;
+			if (
+				isFile(candidate) &&
+				(platform === 'win32' || isExecutable(candidate))
+			)
+				return candidate;
 		}
 	}
 	return undefined;
@@ -118,13 +131,9 @@ export function resolveCommand(
 
 /** `anvil --version`'s stdout, or undefined when no anvil is found on PATH. */
 export function anvilVersion(env: Env): string | undefined {
-	let resolved: ResolvedCommand;
-	try {
-		resolved = resolveCommand(['anvil', '--version'], {env});
-	} catch {
-		return undefined;
-	}
 	if (process.platform !== 'win32' && !which('anvil', env)) return undefined;
+	// Throws for an anvil.cmd/.bat that is not an npm shim: found, but not runnable without a shell.
+	const resolved = resolveCommand(['anvil', '--version'], {env});
 	const result = spawnSync(resolved.file, resolved.args, {
 		env: env as NodeJS.ProcessEnv,
 		encoding: 'utf8',
@@ -240,6 +249,14 @@ export async function handOver(
 		const file = which(command, env);
 		if (!file) throw new LocalupError(`command not found: ${command}`);
 		await flushOutput();
+		// Node puts a stdout or stderr PIPE in non-blocking mode once it has used it, and that flag
+		// belongs to the open file, so it would survive execve: a command writing to a full pipe
+		// would then get EAGAIN. Put both back to blocking (a terminal and a file already are).
+		for (const stream of [process.stdout, process.stderr]) {
+			(
+				stream as unknown as {_handle?: {setBlocking?: (b: boolean) => unknown}}
+			)._handle?.setBlocking?.(true);
+		}
 		// Node starts with SIGPIPE and SIGXFSZ ignored, and an ignored signal stays ignored across
 		// execve: adding then removing a listener puts them back to their default for the node.
 		const noop = () => {};

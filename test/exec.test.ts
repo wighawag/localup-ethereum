@@ -1,5 +1,8 @@
+import {chmodSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {resolveCommand, shimTarget} from '../src/exec.js';
+import {resolveCommand, shimTarget, which} from '../src/exec.js';
+import {tempDir} from './helpers.js';
 
 describe('running commands without a shell', () => {
 	it('passes argv through unchanged off Windows', () => {
@@ -73,4 +76,19 @@ describe('running commands without a shell', () => {
 			}),
 		).toEqual({file: 'C:\\foundry\\anvil.exe', args: ['--version']});
 	});
+
+	it.skipIf(process.platform === 'win32')(
+		'looks past a file on PATH that is not executable',
+		() => {
+			const a = tempDir('le-path-');
+			const b = tempDir('le-path-');
+			writeFileSync(path.join(a, 'anvil'), 'not a program');
+			writeFileSync(path.join(b, 'anvil'), '#!/bin/sh\n');
+			chmodSync(path.join(b, 'anvil'), 0o755);
+			expect(which('anvil', {PATH: [a, b].join(':')})).toBe(
+				path.join(b, 'anvil'),
+			);
+			expect(which('anvil', {PATH: a})).toBeUndefined();
+		},
+	);
 });

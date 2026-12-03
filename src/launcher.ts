@@ -100,9 +100,11 @@ const REFUSED_ANVIL_FLAGS = [
 ];
 const STATE_INTERVAL_FLAGS = ['--state-interval', '-s'];
 
+/** The flag an argument sets: `--x=v` and `--x` give `--x`; `-p8545` gives `-p`, as clap reads it. */
 function flagName(arg: string): string {
+	if (/^-[A-Za-z]./.test(arg)) return arg.slice(0, 2);
 	const eq = arg.indexOf('=');
-	return arg.startsWith('-') && eq > 0 ? arg.slice(0, eq) : arg;
+	return arg.startsWith('--') && eq > 0 ? arg.slice(0, eq) : arg;
 }
 
 /** ANVIL_ARGS split on whitespace, checked. */

@@ -166,7 +166,7 @@ describe('the anvil branch', () => {
 		expect(plan.argv.slice(3, 5)).toEqual(['--chain-id', id]);
 	});
 
-	it.each([['--state-interval 5'], ['--state-interval=5'], ['-s 5']])(
+	it.each([['--state-interval 5'], ['--state-interval=5'], ['-s 5'], ['-s5']])(
 		'lets %s in ANVIL_ARGS replace its own --state-interval',
 		async (args) => {
 			const plan = await planNode(
@@ -187,6 +187,7 @@ describe('the anvil branch', () => {
 	it.each([
 		'--port 9',
 		'-p 9',
+		'-p9',
 		'--port=9',
 		'--chain-id 5',
 		'--chain-id=5',

@@ -85,10 +85,13 @@ export function registryDir(
 
 /**
  * Drops the entries whose recorded directory no longer exists (a deleted generation or worktree),
- * so the registry needs no release hook. An entry still empty (being written) or not an absolute
- * path is left alone. Returns the ids removed.
+ * so the registry needs no release hook. Only ids BELOW `belowId` are dropped (the claim passes
+ * the id of the current second): the clock only moves forward, so a dropped id is never minted
+ * again, while an entry of the current second or later (a clash pushed an id ahead) stays and
+ * keeps that id from being handed out twice. An entry still empty (being written) or not an
+ * absolute path is left alone. Returns the ids removed.
  */
-export function pruneRegistry(dir: string): number[] {
+export function pruneRegistry(dir: string, belowId: number): number[] {
 	const removed: number[] = [];
 	let names: string[];
 	try {
@@ -97,7 +100,7 @@ export function pruneRegistry(dir: string): number[] {
 		return removed;
 	}
 	for (const name of names) {
-		if (!/^\d+$/.test(name)) continue;
+		if (!/^\d+$/.test(name) || Number(name) >= belowId) continue;
 		const file = path.join(dir, name);
 		let recorded: string;
 		try {
@@ -161,7 +164,7 @@ export function chainIdCommand(options: {
 		);
 	}
 	const dir = registryDir(options.env, options.platform, options.homedir);
-	pruneRegistry(dir);
+	pruneRegistry(dir, freshLocalDevChainId(options.nowMs));
 	const id = claimChainId({
 		dir,
 		stateDir: path.resolve(stateDir),

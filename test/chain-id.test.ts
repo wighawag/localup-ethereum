@@ -138,7 +138,7 @@ describe('pruning', () => {
 		writeFileSync(path.join(dir, '313370000000002'), gone + '\n');
 		writeFileSync(path.join(dir, '313370000000003'), ''); // being written
 		writeFileSync(path.join(dir, 'notes.txt'), gone + '\n'); // not an entry
-		expect(pruneRegistry(dir)).toEqual([313370000000002]);
+		expect(pruneRegistry(dir, 313370000000010)).toEqual([313370000000002]);
 		expect(existsSync(path.join(dir, '313370000000001'))).toBe(true);
 		expect(existsSync(path.join(dir, '313370000000002'))).toBe(false);
 		expect(existsSync(path.join(dir, '313370000000003'))).toBe(true);
@@ -146,7 +146,9 @@ describe('pruning', () => {
 	});
 
 	it('is a no-op when the registry does not exist yet', () => {
-		expect(pruneRegistry(path.join(tempDir('le-reg-'), 'missing'))).toEqual([]);
+		expect(
+			pruneRegistry(path.join(tempDir('le-reg-'), 'missing'), 313370000000010),
+		).toEqual([]);
 	});
 });
 
@@ -173,25 +175,67 @@ describe('the chain-id command', () => {
 		expect(readFileSync(entry, 'utf8')).toBe(stateDir + '\n');
 	});
 
-	it('prunes before claiming: an id whose generation is gone can be claimed again', () => {
+	it('never hands out an id again, even once its generation is gone in the same second', () => {
 		const home = tempDir('le-home-');
 		const first = tempDir('le-gen-');
-		const env = {STATE_DIR: first};
 		const a = chainIdCommand({
-			env,
+			env: {STATE_DIR: first},
 			platform: 'linux',
 			homedir: home,
 			nowMs: NOW,
 		});
 		rmSync(first, {recursive: true});
-		const second = tempDir('le-gen-');
 		const b = chainIdCommand({
-			env: {STATE_DIR: second},
+			env: {STATE_DIR: tempDir('le-gen-')},
 			platform: 'linux',
 			homedir: home,
 			nowMs: NOW,
 		});
-		expect(b).toBe(a);
+		expect(Number(b.split('=')[1])).toBe(Number(a.split('=')[1]) + 1);
+	});
+
+	it('prunes the entries of past seconds whose generation is gone, before claiming', () => {
+		const home = tempDir('le-home-');
+		const dir = registryDir({}, 'linux', home);
+		const gone = tempDir('le-gen-');
+		const a = chainIdCommand({
+			env: {STATE_DIR: gone},
+			platform: 'linux',
+			homedir: home,
+			nowMs: NOW,
+		});
+		rmSync(gone, {recursive: true});
+		chainIdCommand({
+			env: {STATE_DIR: tempDir('le-gen-')},
+			platform: 'linux',
+			homedir: home,
+			nowMs: NOW + 5000,
+		});
+		expect(existsSync(path.join(dir, a.split('=')[1]))).toBe(false);
+	});
+
+	it('keeps an entry of a later second, pushed ahead by a clash, even when its generation is gone', () => {
+		const home = tempDir('le-home-');
+		const dir = registryDir({}, 'linux', home);
+		const ahead = tempDir('le-gen-');
+		mkdirSync(dir, {recursive: true});
+		const next = freshLocalDevChainId(NOW) + 1;
+		writeFileSync(path.join(dir, String(next)), ahead + '\n');
+		rmSync(ahead, {recursive: true});
+		chainIdCommand({
+			env: {STATE_DIR: tempDir('le-gen-')},
+			platform: 'linux',
+			homedir: home,
+			nowMs: NOW,
+		});
+		expect(existsSync(path.join(dir, String(next)))).toBe(true);
+		const c = chainIdCommand({
+			env: {STATE_DIR: tempDir('le-gen-')},
+			platform: 'linux',
+			homedir: home,
+			nowMs: NOW,
+		});
+		expect(Number(c.split('=')[1])).toBe(next + 1);
 	});
 
 	it('refuses without STATE_DIR', () => {

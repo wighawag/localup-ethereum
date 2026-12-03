@@ -244,6 +244,24 @@ describe('localup-ethereum node', () => {
 		);
 	});
 
+	it.skipIf(process.platform !== 'linux')(
+		'hands the node a blocking stdout, though the launcher used the pipe',
+		() => {
+			const result = runCli([
+				'node',
+				'--port',
+				'8546',
+				'--',
+				'sh',
+				'-c',
+				'grep flags /proc/self/fdinfo/1',
+			]);
+			expect(result.code).toBe(0);
+			const flags = parseInt(/flags:\s+(\d+)/.exec(result.stdout)![1], 8);
+			expect(flags & 0o4000).toBe(0); // O_NONBLOCK
+		},
+	);
+
 	it('refuses without --port', () => {
 		const result = runCli(['node', '--', 'hardhat', 'node']);
 		expect(result.code).toBe(1);
@@ -254,7 +272,7 @@ describe('localup-ethereum node', () => {
 describe.skipIf(process.platform === 'win32')(
 	'the launcher as a child (Windows, older Node)',
 	() => {
-		it('waits out SIGHUP and SIGINT sent to it, forwards SIGTERM, then dies of what killed the node', async () => {
+		it('runAsChild waits out SIGHUP and SIGINT sent to it, forwards SIGTERM, and reports how the node ended', async () => {
 			const dir = tempDir('le-child-');
 			const marker = path.join(dir, 'node-got');
 			const node = path.join(dir, 'node.mjs');
