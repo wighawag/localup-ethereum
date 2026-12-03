@@ -1,6 +1,6 @@
 {
 	"name": "localup-ethereum",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "The Ethereum preset of localup: a per-generation dev chain id with a per-user registry, and a node launcher (hardhat by default, a persistent anvil on demand)",
 	"license": "AGPL-3.0-only",
 	"repository": {
