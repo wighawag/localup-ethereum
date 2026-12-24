@@ -40,6 +40,7 @@ localup's generation command, run once when a generation is created, with `STATE
 The dev node launcher. `--port` is required (the last one wins).
 
 - `DEV_NODE` unset, empty or `hardhat`: runs `<fallback command...> --port <port>`. It warns when `DEV_CHAIN_ID=fresh` while `STATE_DIR` is set: localup manages the id, and a `fresh` left in a `.env.local` (which ranks above `.localup/env`) would override it.
+- `DEV_NODE=webevm`: runs `webevm-node --port <port> [--chain-id <DEV_CHAIN_ID>] <WEBEVM_NODE_ARGS...>`, the local node of [`@webevm/node`](https://github.com/wighawag/webevm/tree/main/packages/node#readme), which the repository adds as a devDependency of the package that runs the launcher. A new chain at each start, as hardhat, and `DEV_CHAIN_ID=fresh` gives it a new id. `WEBEVM_NODE_ARGS` (e.g. `WEBEVM_NODE_ARGS="--block-time 3"`) passes extra options, split on spaces, quotes included, so a value cannot hold one (a mnemonic, say). It refuses a `DEV_CHAIN_ID` that is not 31337, 1337 or an id of the range, and a port or a chain id in `WEBEVM_NODE_ARGS`.
 - `DEV_NODE=anvil` (localup's persistent mode, or set by hand): runs `anvil --port <port> [--chain-id <DEV_CHAIN_ID>] --state <STATE_DIR>/anvil-state.json --state-interval 1 <ANVIL_ARGS...>`. It refuses, before starting anything:
   - without `STATE_DIR`;
   - `DEV_CHAIN_ID=fresh`, or a `DEV_CHAIN_ID` that is not 31337, 1337 or an id of the range;
