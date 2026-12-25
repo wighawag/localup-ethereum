@@ -102,7 +102,13 @@ beforeAll(async () => {
 	for (const [k, v] of Object.entries(process.env)) {
 		if (
 			v !== undefined &&
-			!['DEV_NODE', 'DEV_CHAIN_ID', 'STATE_DIR', 'ANVIL_ARGS'].includes(k)
+			![
+				'DEV_NODE',
+				'DEV_CHAIN_ID',
+				'STATE_DIR',
+				'ANVIL_ARGS',
+				'WEBEVM_NODE_ARGS',
+			].includes(k)
 		)
 			env[k] = v;
 	}
@@ -216,6 +222,26 @@ describe('localup-ethereum node', () => {
 			'--block-time',
 			'3',
 		]);
+	});
+
+	it('runs webevm-node with DEV_NODE=webevm, or says what to install', () => {
+		const args = ['node', '--port', '8681', '--', 'hardhat', 'node'];
+		const missing = runCli(args, {DEV_NODE: 'webevm'});
+		expect(missing.code).toBe(1);
+		expect(missing.stderr).toMatch(
+			/command not found: webevm-node\..*@webevm\/node/,
+		);
+		fakeCommand(bin, 'webevm-node', recorder('webevm-node'));
+		const before = calls().length;
+		const result = runCli(args, {
+			DEV_NODE: 'webevm',
+			DEV_CHAIN_ID: '1337',
+			WEBEVM_NODE_ARGS: '-b 3',
+		});
+		expect(result.code).toBe(0);
+		expect(JSON.stringify(calls().slice(before))).toContain(
+			'"--port","8681","--chain-id","1337","-b","3"',
+		);
 	});
 
 	it('refuses an anvil older than 1.10, running nothing', () => {

@@ -1,6 +1,6 @@
 # localup-ethereum: notes for agents
 
-`localup-ethereum` is the Ethereum preset of [localup](https://github.com/wighawag/localup): one bin with two commands, `chain-id` (localup's generation command: a dev chain id per generation, claimed in a per-user registry) and `node` (the dev node launcher: the fallback command, hardhat in the templates, or a persistent anvil with `DEV_NODE=anvil`). Its specification is "The Ethereum preset: `localup-ethereum`" in Part 2 of jolly-roger's `work/specs/proposed/local-dev-environment.md` (branch `work`), decisions 2, 12, 15 to 17, and the decisions of step LD11 in jolly-roger's `docs/plans/local-dev.md` (same branch).
+`localup-ethereum` is the Ethereum preset of [localup](https://github.com/wighawag/localup): one bin with two commands, `chain-id` (localup's generation command: a dev chain id per generation, claimed in a per-user registry) and `node` (the dev node launcher: the fallback command, hardhat in the templates, `webevm-node` with `DEV_NODE=webevm`, or a persistent anvil with `DEV_NODE=anvil`). Its specification is "The Ethereum preset: `localup-ethereum`" in Part 2 of jolly-roger's `work/specs/proposed/local-dev-environment.md` (branch `work`), decisions 2, 12, 15 to 17, and the decisions of step LD11 in jolly-roger's `docs/plans/local-dev.md` (same branch).
 
 ## Rules
 

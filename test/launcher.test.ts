@@ -20,6 +20,7 @@ function deps(
 		anvilVersion: () => 'anvil Version: 1.10.1\nCommit SHA: 7c15a1d\n',
 		rpcAnswers: async () => undefined,
 		exists: () => false,
+		nowMs: () => Date.UTC(2026, 0, 2),
 		...overrides,
 	};
 }
@@ -52,6 +53,53 @@ describe('node arguments', () => {
 		[['--port', '8546', '--verbose', '--', 'x'], /unknown option --verbose/],
 	])('refuses %j', (args, error) => {
 		expect(() => parseNodeArgs(args as string[])).toThrow(error);
+	});
+});
+
+describe('DEV_NODE=webevm: webevm-node', () => {
+	const plan = (env: LauncherDeps['env']) =>
+		planNode(
+			{port: 8546, fallback: FALLBACK},
+			deps({env: {DEV_NODE: 'webevm', ...env}}),
+		);
+
+	it('runs webevm-node on the port, with the declared chain id and the extra arguments', async () => {
+		expect(await plan({})).toEqual({
+			kind: 'webevm',
+			argv: ['webevm-node', '--port', '8546'],
+			warnings: [],
+			notes: [],
+			installHint: expect.stringContaining('@webevm/node'),
+		});
+		const {argv} = await plan({
+			DEV_CHAIN_ID: '313370000000001',
+			WEBEVM_NODE_ARGS: ' --block-time 3  --accounts=5 ',
+		});
+		expect(argv.slice(3)).toEqual([
+			'--chain-id',
+			'313370000000001',
+			'--block-time',
+			'3',
+			'--accounts=5',
+		]);
+	});
+
+	it('mints an id for DEV_CHAIN_ID=fresh, and warns when localup manages it', async () => {
+		const alone = await plan({DEV_CHAIN_ID: 'fresh'});
+		expect(alone.argv.slice(3)).toEqual(['--chain-id', '313370000086400']);
+		expect(alone.warnings).toEqual([]);
+		const managed = await plan({DEV_CHAIN_ID: 'fresh', STATE_DIR});
+		expect(managed.warnings.join('\n')).toMatch(/DEV_CHAIN_ID=fresh.*localup/s);
+	});
+
+	it("refuses another chain's id, and the arguments it owns", async () => {
+		await expect(plan({DEV_CHAIN_ID: '1'})).rejects.toThrow(
+			/not a local dev chain id/,
+		);
+		for (const args of ['--port 1', '-p1', '--chain-id=1', '-c 1'])
+			await expect(plan({WEBEVM_NODE_ARGS: args})).rejects.toThrow(
+				/WEBEVM_NODE_ARGS sets -{1,2}[pc]/,
+			);
 	});
 });
 
