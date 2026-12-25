@@ -40,17 +40,25 @@ localup's generation command, run once when a generation is created, with `STATE
 The dev node launcher. `--port` is required (the last one wins).
 
 - `DEV_NODE` unset, empty or `hardhat`: runs `<fallback command...> --port <port>`. It warns when `DEV_CHAIN_ID=fresh` while `STATE_DIR` is set: localup manages the id, and a `fresh` left in a `.env.local` (which ranks above `.localup/env`) would override it.
-- `DEV_NODE=webevm`: runs `webevm-node --port <port> [--chain-id <DEV_CHAIN_ID>] <WEBEVM_NODE_ARGS...>`, the local node of [`@webevm/node`](https://github.com/wighawag/webevm/tree/main/packages/node#readme), which the repository adds as a devDependency of the package that runs the launcher. A new chain at each start, as hardhat, and `DEV_CHAIN_ID=fresh` gives it a new id. `WEBEVM_NODE_ARGS` (e.g. `WEBEVM_NODE_ARGS="--block-time 3"`) passes extra options, split on spaces, quotes included, so a value cannot hold one (a mnemonic, say). It refuses a `DEV_CHAIN_ID` that is not 31337, 1337 or an id of the range, and a port or a chain id in `WEBEVM_NODE_ARGS`.
-- `DEV_NODE=anvil` (localup's persistent mode, or set by hand): runs `anvil --port <port> [--chain-id <DEV_CHAIN_ID>] --state <STATE_DIR>/anvil-state.json --state-interval 1 <ANVIL_ARGS...>`. It refuses, before starting anything:
+- `DEV_NODE=webevm`: runs `webevm-node --port <port> [--chain-id <DEV_CHAIN_ID>] [--mnemonic=<MNEMONIC>] <WEBEVM_NODE_ARGS...>`, the local node of [`@webevm/node`](https://github.com/wighawag/webevm/tree/main/packages/node#readme), which the repository adds as a devDependency of the package that runs the launcher. A new chain at each start, as hardhat, and `DEV_CHAIN_ID=fresh` gives it a new id. `WEBEVM_NODE_ARGS` (e.g. `WEBEVM_NODE_ARGS="--block-time 3"`) passes extra options, split on spaces, quotes included, so a value cannot hold one. It refuses a `DEV_CHAIN_ID` that is not 31337, 1337 or an id of the range, and a port, a chain id or a mnemonic in `WEBEVM_NODE_ARGS`.
+- `DEV_NODE=anvil` (localup's persistent mode, or set by hand): runs `anvil --port <port> [--chain-id <DEV_CHAIN_ID>] --state <STATE_DIR>/anvil-state.json --state-interval 1 [--mnemonic=<MNEMONIC>] <ANVIL_ARGS...>`. It refuses, before starting anything:
   - without `STATE_DIR`;
   - `DEV_CHAIN_ID=fresh`, or a `DEV_CHAIN_ID` that is not 31337, 1337 or an id of the range;
-  - `--port`, `-p`, `--chain-id`, `--state`, `--load-state` or `--dump-state` in `ANVIL_ARGS` (the launcher owns them); a `--state-interval` (or `-s`) there replaces the launcher's own;
+  - `--port`, `-p`, `--chain-id`, `--state`, `--load-state`, `--dump-state`, `--mnemonic` or `-m` in `ANVIL_ARGS` (the launcher owns them); a `--state-interval` (or `-s`) there replaces the launcher's own;
   - no `anvil` on PATH, or an anvil older than 1.10 (older ones can reload a state with another genesis, and do not dump on SIGHUP);
   - a JSON-RPC node already answering on 127.0.0.1:`<port>`.
 
   When the state file exists it says so, with the remedy if anvil cannot load it (an anvil upgrade can change the format): `localup reset`.
 
 `--state-interval 1` bounds what a crash loses to one second; anvil rewrites the whole file at each interval, so a long-lived, large state may want a longer interval in `ANVIL_ARGS`.
+
+**Accounts of your own: `MNEMONIC`.** When it is set and not empty, webevm-node and anvil fund the accounts of that mnemonic instead of those of the usual test one, and the launcher says so without printing it. The fallback command gets nothing from the launcher: hardhat reads `MNEMONIC` if its configuration does.
+
+- `SECRET` and `SECRET:<name>` are how `MNEMONIC_<network>` names a keystore entry in the templates. In `MNEMONIC` they are not a mnemonic, so webevm-node and anvil are not started on them.
+- What signs on that chain has to use the same accounts: in the templates, `MNEMONIC_localhost` for the deployment and the key of the faucet, both of the test mnemonic by default.
+- anvil's `--mnemonic-random` and `--mnemonic-seed-unsafe` still work in `ANVIL_ARGS`, but not together with `MNEMONIC`: the launcher refuses rather than choosing one.
+- A persistent anvil accepts another mnemonic on a chain it already has. The chain is kept, the new accounts are funded, and the old ones keep their balance and nonce, but the node no longer signs for them. `localup reset` starts afresh.
+- **Use a mnemonic for development only.** Neither node takes it any other way than as an argument, so while the node runs, other users of the machine may read it in the process list. anvil also prints it, with the private keys, when it starts (`--silent` in `ANVIL_ARGS` stops that). If `MNEMONIC` holds the one you deploy with, move it to `MNEMONIC_<network>`, which the launcher does not read.
 
 **Install anvil 1.10 or later with [foundryup](https://getfoundry.sh)** (`curl -L https://foundry.paradigm.xyz | bash`, then `foundryup`). npm's `@foundry-rs/anvil` stopped at 1.7.1, and distribution packages may lag (nixpkgs had 1.7.1 in December 2026).
 

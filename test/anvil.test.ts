@@ -3,7 +3,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
-import {tempDir} from './helpers.js';
+import {OWN_ACCOUNT, OWN_MNEMONIC, TEST_ACCOUNT, tempDir} from './helpers.js';
 
 /**
  * A REAL anvil, 1.10 or later, behind the launcher: runs only when LOCALUP_ETHEREUM_ANVIL names
@@ -44,7 +44,7 @@ async function waitForNode(): Promise<void> {
 	throw new Error(`no node on ${PORT}`);
 }
 
-function startPane(stateDir: string): ChildProcess {
+function startPane(stateDir: string, mnemonic = ''): ChildProcess {
 	const env = {
 		...process.env,
 		PATH: [path.dirname(ANVIL!), process.env.PATH ?? ''].join(path.delimiter),
@@ -52,6 +52,7 @@ function startPane(stateDir: string): ChildProcess {
 		STATE_DIR: stateDir,
 		DEV_CHAIN_ID: String(CHAIN_ID),
 		ANVIL_ARGS: '--silent',
+		MNEMONIC: mnemonic,
 	};
 	// detached: its own process group, as a zellij pane's command has.
 	return spawn(
@@ -126,6 +127,66 @@ describe.skipIf(!ANVIL || process.platform === 'win32')(
 			} finally {
 				if (first.exitCode === null && first.signalCode === null)
 					await hangUp(first).catch(() => {});
+			}
+		});
+
+		it('funds the accounts of MNEMONIC, on a new chain and on one it already has', async () => {
+			const stateDir = tempDir('le-anvil-');
+			const TEN_THOUSAND = 10000n * 10n ** 18n;
+			const balance = async (address: string) =>
+				BigInt((await rpc('eth_getBalance', [address, 'latest'])) as string);
+			const during = async (mnemonic: string, check: () => Promise<void>) => {
+				const pane = startPane(stateDir, mnemonic);
+				try {
+					await waitForNode();
+					await check();
+				} finally {
+					if (pane.exitCode === null) await hangUp(pane);
+				}
+			};
+			const firstAccount = async () =>
+				((await rpc('eth_accounts')) as string[])[0].toLowerCase();
+
+			let genesis = '';
+			const genesisHash = async () =>
+				(
+					(await rpc('eth_getBlockByNumber', ['0x0', false])) as {
+						hash: string;
+					}
+				).hash;
+			await during('', async () => {
+				expect(await firstAccount()).toBe(TEST_ACCOUNT);
+				expect(await balance(OWN_ACCOUNT)).toBe(0n);
+				genesis = await genesisHash();
+				await rpc('eth_sendTransaction', [
+					{from: TEST_ACCOUNT, to: TEST_ACCOUNT, value: '0x1'},
+				]);
+			});
+			await during(OWN_MNEMONIC, async () => {
+				expect(await firstAccount()).toBe(OWN_ACCOUNT);
+				expect(await balance(OWN_ACCOUNT)).toBe(TEN_THOUSAND);
+				// The chain is kept, and the old accounts on it, though not to sign with.
+				expect(await genesisHash()).toBe(genesis);
+				expect(
+					Number(
+						await rpc('eth_getTransactionCount', [TEST_ACCOUNT, 'latest']),
+					),
+				).toBe(1);
+				await expect(
+					rpc('eth_sendTransaction', [
+						{from: TEST_ACCOUNT, to: OWN_ACCOUNT, value: '0x1'},
+					]),
+				).rejects.toThrow(/No Signer/i);
+			});
+			const fresh = tempDir('le-anvil-');
+			const pane = startPane(fresh, OWN_MNEMONIC);
+			try {
+				await waitForNode();
+				expect(await firstAccount()).toBe(OWN_ACCOUNT);
+				expect(await balance(OWN_ACCOUNT)).toBe(TEN_THOUSAND);
+				expect(await balance(TEST_ACCOUNT)).toBe(0n);
+			} finally {
+				if (pane.exitCode === null) await hangUp(pane);
 			}
 		});
 	},

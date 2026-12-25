@@ -10,7 +10,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import {isInLocalDevChainIdRange} from '../src/chain-id.js';
-import {tempDir} from './helpers.js';
+import {OWN_MNEMONIC, tempDir} from './helpers.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(ROOT, 'dist', 'cli.js');
@@ -108,6 +108,7 @@ beforeAll(async () => {
 				'STATE_DIR',
 				'ANVIL_ARGS',
 				'WEBEVM_NODE_ARGS',
+				'MNEMONIC',
 			].includes(k)
 		)
 			env[k] = v;
@@ -243,6 +244,25 @@ describe('localup-ethereum node', () => {
 			'"--port","8681","--chain-id","1337","-b","3"',
 		);
 	});
+
+	it.each(['anvil', 'webevm'])(
+		'gives MNEMONIC to %s as one argument, and does not print it',
+		(devNode) => {
+			fakeCommand(bin, 'webevm-node', recorder('webevm-node'));
+			const args = ['node', '--port', '8681', '--', 'hardhat', 'node'];
+			const env = {DEV_NODE: devNode, STATE_DIR: tempDir('le-gen-')};
+			const before = calls().length;
+			const result = runCli(args, {...env, MNEMONIC: OWN_MNEMONIC});
+			expect(result.code).toBe(0);
+			expect(calls()[before].args).toContain(`--mnemonic=${OWN_MNEMONIC}`);
+			expect(result.stderr).toMatch(/those of MNEMONIC/);
+			expect(result.stdout + result.stderr).not.toMatch(/legal|winner/);
+			const secret = runCli(args, {...env, MNEMONIC: 'SECRET'});
+			expect(secret.code).toBe(1);
+			expect(secret.stderr).toMatch(/keystore/);
+			expect(calls().length).toBe(before + 1);
+		},
+	);
 
 	it('refuses an anvil older than 1.10, running nothing', () => {
 		const before = calls().length;
