@@ -54,7 +54,7 @@ The dev node launcher. `--port` is required (the last one wins).
 
 **Accounts of your own: `MNEMONIC`.** When it is set and not empty, webevm-node and anvil fund the accounts of that mnemonic instead of those of the usual test one, and the launcher says so without printing it. The fallback command gets nothing from the launcher: hardhat reads `MNEMONIC` if its configuration does.
 
-- `MNEMONIC=SECRET` and `MNEMONIC=SECRET:<name>` stand for a keystore entry in the templates, not for a mnemonic: webevm-node and anvil are not started on them.
+- `SECRET` and `SECRET:<name>` are how `MNEMONIC_<network>` names a keystore entry in the templates. In `MNEMONIC` they are not a mnemonic, so webevm-node and anvil are not started on them.
 - What signs on that chain has to use the same accounts: in the templates, `MNEMONIC_localhost` for the deployment and the key of the faucet, both of the test mnemonic by default.
 - anvil's `--mnemonic-random` and `--mnemonic-seed-unsafe` still work in `ANVIL_ARGS`, but not together with `MNEMONIC`: the launcher refuses rather than choosing one.
 - A persistent anvil accepts another mnemonic on a chain it already has. The chain is kept, the new accounts are funded, and the old ones keep their balance and nonce, but the node no longer signs for them. `localup reset` starts afresh.

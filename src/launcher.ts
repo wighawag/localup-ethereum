@@ -165,7 +165,7 @@ function mnemonicArgs(env: Env): string[] {
 	if (mnemonic === '') return [];
 	if (mnemonic === 'SECRET' || mnemonic.startsWith('SECRET:')) {
 		throw new LocalupEthereumError(
-			'MNEMONIC is SECRET or SECRET:<name>, which stands for a keystore entry, not a mnemonic, and the local node cannot read the keystore; set MNEMONIC to a mnemonic for development, or leave it empty for the default accounts (MNEMONIC_<network>=SECRET keeps the keystore for a network you deploy to)',
+			'MNEMONIC is SECRET or SECRET:<name>, which is not a mnemonic: only MNEMONIC_<network> can name a keystore entry that way; set MNEMONIC to a mnemonic for development, or leave it empty for the default accounts',
 		);
 	}
 	return [`--mnemonic=${mnemonic}`];
