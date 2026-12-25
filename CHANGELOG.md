@@ -1,5 +1,11 @@
 # localup-ethereum
 
+## 0.2.0
+
+### Minor Changes
+
+- 6597873: `DEV_NODE=webevm` runs the dev node on `webevm-node` (npm's `@webevm/node`), a local node that needs neither Hardhat nor Foundry. Its extra options are `WEBEVM_NODE_ARGS`.
+
 ## 0.1.0
 
 ### Minor Changes
