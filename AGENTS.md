@@ -7,7 +7,8 @@
 - **No runtime dependencies**, and no dependency on localup. Node built-ins only. The chain id rule is copied from rocketh and pinned to it by `test/chain-id.test.ts` (rocketh is a devDependency for that test only).
 - **Windows-safe.** Never spawn through a shell; never use POSIX-only calls outside a platform check. Commands go through `src/exec.ts` (`resolveCommand`, copied from localup), which turns an npm/pnpm `.cmd` shim into `node <entry>`. Build paths with `node:path`.
 - **The launcher leaves nothing behind.** On Linux and macOS it replaces itself with the node (`handOver`, `process.execve`); elsewhere it runs it as a child with the signal rules of `runAsChild`. Keep it that way: no work after the node starts.
-- **Tests never bind ports outside 8680 to 8689.** The real-anvil test (`test/anvil.test.ts`) runs only when `LOCALUP_ETHEREUM_ANVIL` names an anvil 1.10 or later.
+- **`MNEMONIC` is never printed**: not in a note, a warning or an error, whole or in part.
+- **Tests never bind ports outside 8680 to 8689.** The real-anvil test (`test/anvil.test.ts`) runs only when `LOCALUP_ETHEREUM_ANVIL` names an anvil 1.10 or later, and the real webevm-node test (`test/webevm.test.ts`) only when `LOCALUP_ETHEREUM_WEBEVM_NODE` names a `webevm-node`.
 
 ## Checks
 
@@ -17,6 +18,7 @@ pnpm format:check
 pnpm typecheck
 pnpm test        # builds dist/ first: the CLI tests run dist/cli.js
 LOCALUP_ETHEREUM_ANVIL=/path/to/anvil pnpm test   # plus the real anvil
+LOCALUP_ETHEREUM_WEBEVM_NODE=/path/to/node_modules/.bin/webevm-node pnpm test   # plus the real webevm-node
 ```
 
 ## Releases

@@ -104,9 +104,23 @@ const REFUSED_ANVIL_FLAGS = [
 	'--state',
 	'--load-state',
 	'--dump-state',
+	'--mnemonic',
+	'-m',
 ];
 /** The same of WEBEVM_NODE_ARGS. */
-const OWNED_WEBEVM_FLAGS = ['--port', '-p', '--chain-id', '-c'];
+const OWNED_WEBEVM_FLAGS = [
+	'--port',
+	'-p',
+	'--chain-id',
+	'-c',
+	'--mnemonic',
+	'-m',
+];
+/** anvil's other ways to choose its accounts: fine alone, contradictory beside MNEMONIC. */
+const ANVIL_ACCOUNT_SOURCE_FLAGS = [
+	'--mnemonic-random',
+	'--mnemonic-seed-unsafe',
+];
 const STATE_INTERVAL_FLAGS = ['--state-interval', '-s'];
 
 /** The flag an argument sets: `--x=v` and `--x` give `--x`; `-p8545` gives `-p`, as clap reads it. */
@@ -139,8 +153,26 @@ export const anvilExtraArgs = (env: Env): string[] =>
 		env,
 		'ANVIL_ARGS',
 		REFUSED_ANVIL_FLAGS,
-		'the port from --port, the chain id from DEV_CHAIN_ID, the state in STATE_DIR',
+		'the port from --port, the chain id from DEV_CHAIN_ID, the state in STATE_DIR, the mnemonic from MNEMONIC',
 	);
+
+/**
+ * `MNEMONIC` as one argument, which *_ARGS cannot carry since they are split on whitespace. The
+ * nodes take a mnemonic no other way than as an argument. Nothing here may print its value.
+ */
+function mnemonicArgs(env: Env): string[] {
+	const mnemonic = env.MNEMONIC?.trim() ?? '';
+	if (mnemonic === '') return [];
+	if (mnemonic === 'SECRET' || mnemonic.startsWith('SECRET:')) {
+		throw new LocalupEthereumError(
+			'MNEMONIC is SECRET or SECRET:<name>, which stands for a keystore entry, not a mnemonic, and the local node cannot read the keystore; set MNEMONIC to a mnemonic for development, or leave it empty for the default accounts (MNEMONIC_<network>=SECRET keeps the keystore for a network you deploy to)',
+		);
+	}
+	return [`--mnemonic=${mnemonic}`];
+}
+
+/** Said when the accounts are not the default ones: MNEMONIC may have been set for deploying. */
+const MNEMONIC_NOTE = 'the funded accounts are those of MNEMONIC';
 
 /** The id `DEV_CHAIN_ID` names, checked. `fresh`, or nothing, is the caller's to read. */
 function declaredChainId(raw: string): number {
@@ -185,6 +217,7 @@ function planWebevm(
 			: raw === 'fresh'
 				? freshLocalDevChainId(nowMs())
 				: declaredChainId(raw);
+	const mnemonic = mnemonicArgs(env);
 	return {
 		kind: 'webevm',
 		argv: [
@@ -192,15 +225,16 @@ function planWebevm(
 			'--port',
 			String(args.port),
 			...(id === undefined ? [] : ['--chain-id', String(id)]),
+			...mnemonic,
 			...extraArgs(
 				env,
 				'WEBEVM_NODE_ARGS',
 				OWNED_WEBEVM_FLAGS,
-				'the port from --port, the chain id from DEV_CHAIN_ID',
+				'the port from --port, the chain id from DEV_CHAIN_ID, the mnemonic from MNEMONIC',
 			),
 		],
 		warnings: freshIdWarnings(env),
-		notes: [],
+		notes: mnemonic.length > 0 ? [MNEMONIC_NOTE] : [],
 		installHint: WEBEVM_INSTALL_HINT,
 	};
 }
@@ -234,7 +268,16 @@ export async function planNode(
 		);
 	}
 	const chainIdArgs = anvilChainIdArgs(env);
+	const mnemonic = mnemonicArgs(env);
 	const extra = anvilExtraArgs(env);
+	const otherSource = extra
+		.map(flagName)
+		.find((flag) => ANVIL_ACCOUNT_SOURCE_FLAGS.includes(flag));
+	if (mnemonic.length > 0 && otherSource) {
+		throw new LocalupEthereumError(
+			`MNEMONIC is set and ANVIL_ARGS sets ${otherSource}: both choose the funded accounts; remove ${otherSource} from ANVIL_ARGS, or leave MNEMONIC empty`,
+		);
+	}
 
 	const versionText = deps.anvilVersion();
 	if (versionText === undefined) {
@@ -271,6 +314,7 @@ export async function planNode(
 		deps.exists(stateFile)
 			? `anvil ${version.join('.')} loads ${stateFile}; if it cannot load it (an anvil upgrade can change the format), run \`localup reset\``
 			: `anvil ${version.join('.')} starts a new chain, its state in ${stateFile}`,
+		...(mnemonic.length > 0 ? [MNEMONIC_NOTE] : []),
 	];
 	return {
 		kind: 'anvil',
@@ -282,6 +326,7 @@ export async function planNode(
 			'--state',
 			stateFile,
 			...ownInterval,
+			...mnemonic,
 			...extra,
 		],
 		warnings: [],

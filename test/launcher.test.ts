@@ -7,6 +7,7 @@ import {
 	parseNodeArgs,
 	planNode,
 } from '../src/launcher.js';
+import {OWN_MNEMONIC} from './helpers.js';
 
 const FALLBACK = ['hardhat', '--network', 'local', 'node'];
 const STATE_DIR = path.resolve('/tmp/checkout/.localup/state/20261203T153007Z');
@@ -101,6 +102,98 @@ describe('DEV_NODE=webevm: webevm-node', () => {
 				/WEBEVM_NODE_ARGS sets -{1,2}[pc]/,
 			);
 	});
+});
+
+describe('MNEMONIC: the accounts of the local node', () => {
+	const plan = (env: LauncherDeps['env']) =>
+		planNode({port: 8546, fallback: FALLBACK}, deps({env}));
+	const WEBEVM = {DEV_NODE: 'webevm'};
+	const NODES = [
+		['webevm', WEBEVM, 'WEBEVM_NODE_ARGS'],
+		['anvil', ANVIL, 'ANVIL_ARGS'],
+	] as const;
+
+	describe.each(NODES)('%s', (_, node, argsName) => {
+		it('gets it as one argument, before the extra ones, and a note that does not hold it', async () => {
+			const extra = {[argsName]: '--block-time 3'};
+			const without = await plan({...node, ...extra});
+			const result = await plan({
+				...node,
+				...extra,
+				MNEMONIC: ` ${OWN_MNEMONIC}\n`,
+			});
+			expect(result.argv).toEqual([
+				...without.argv.slice(0, -2),
+				`--mnemonic=${OWN_MNEMONIC}`,
+				'--block-time',
+				'3',
+			]);
+			expect(result.notes).toEqual([
+				...without.notes,
+				'the funded accounts are those of MNEMONIC',
+			]);
+			expect(result.warnings).toEqual([]);
+		});
+
+		it.each(['', '  '])('is unchanged for MNEMONIC=%j', async (MNEMONIC) => {
+			expect(await plan({...node, MNEMONIC})).toEqual(await plan(node));
+		});
+
+		it.each(['SECRET', 'SECRET:somename', ' SECRET '])(
+			'is not started on the keystore entry %j',
+			async (MNEMONIC) => {
+				const error = await plan({...node, MNEMONIC}).catch((e) => e);
+				expect(error.message).toMatch(/MNEMONIC is SECRET.*keystore/);
+				expect(error.message).not.toContain('somename');
+			},
+		);
+
+		it.each(['--mnemonic legal winner', '--mnemonic=legal', '-m legal'])(
+			`refuses %j in ${argsName}, naming MNEMONIC and not the words`,
+			async (args) => {
+				for (const MNEMONIC of [undefined, OWN_MNEMONIC]) {
+					const error = await plan({
+						...node,
+						MNEMONIC,
+						[argsName]: args,
+					}).catch((e) => e);
+					expect(error.message).toMatch(
+						new RegExp(`${argsName} sets -.*from MNEMONIC`),
+					);
+					expect(error.message).not.toMatch(/legal|winner/);
+				}
+			},
+		);
+	});
+
+	it.each(['--mnemonic-random', '--mnemonic-seed-unsafe=3'])(
+		'lets %s in ANVIL_ARGS choose the accounts, but not beside MNEMONIC',
+		async (args) => {
+			const alone = await plan({...ANVIL, ANVIL_ARGS: args});
+			expect(alone.argv.at(-1)).toBe(args);
+			const error = await plan({
+				...ANVIL,
+				ANVIL_ARGS: args,
+				MNEMONIC: OWN_MNEMONIC,
+			}).catch((e) => e);
+			expect(error.message).toMatch(
+				/MNEMONIC is set and ANVIL_ARGS sets --mnemonic-/,
+			);
+			expect(error.message).not.toMatch(/legal|winner/);
+		},
+	);
+
+	it.each([OWN_MNEMONIC, 'SECRET'])(
+		'is left to the fallback command, which reads it itself (%s)',
+		async (MNEMONIC) => {
+			expect(await plan({MNEMONIC})).toEqual({
+				kind: 'fallback',
+				argv: [...FALLBACK, '--port', '8546'],
+				warnings: [],
+				notes: [],
+			});
+		},
+	);
 });
 
 describe('the default branch: the fallback command', () => {
